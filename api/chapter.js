@@ -10,6 +10,14 @@ module.exports = async (req, res) => {
     if (!sm || !sm.chs[n - 1]) return L.send(res, 404, { error: "Bab tidak ditemukan" });
     const cs = sm.chs[n - 1].s;
     const lab = L.chapterLabel(id, cs);
+    if (u.searchParams.get("debug")) { // diagnosa: /api/chapter?id=..&n=..&debug=1
+      const url = "/novel/" + id + "/chapter/" + encodeURIComponent(cs);
+      try {
+        const h = await L.getText(url);
+        const c0 = L.parseChapter(h);
+        return L.send(res, 200, { url, len: h.length, hasReaderBody: /chapter-reader-body/.test(h), paragraphs: c0.items.length, locked: c0.locked, title: c0.title, head: L.plain(h.slice(0, 6000)).slice(0, 500), bodyHint: L.plain(h).slice(0, 500) }, 0);
+      } catch (e) { return L.send(res, 200, { url, err: String(e.message || e), status: e.status }, 0); }
+    }
     let c;
     try {
       const html = await L.cached("c:" + id + "/" + cs, 60 * 60 * 1000, () => L.getText("/novel/" + id + "/chapter/" + encodeURIComponent(cs)));
