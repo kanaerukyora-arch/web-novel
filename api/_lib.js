@@ -14,18 +14,29 @@ function cached(key, ttlMs, fn) {
   return p;
 }
 
-async function getText(path, timeoutMs = 12000) {
-  const url = path.startsWith("http") ? path : ORIGIN + path;
+const DESK = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+async function once(url, headers, timeoutMs) {
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, {
-      headers: { "user-agent": UA, accept: "text/html,application/xml;q=0.9,*/*;q=0.8", "accept-language": "id-ID,id;q=0.9,en;q=0.7" },
-      redirect: "follow", signal: ctl.signal,
-    });
-    if (!r.ok) { const e = new Error("Arch membalas HTTP " + r.status + " untuk " + path); e.status = r.status; throw e; }
+    const r = await fetch(url, { headers, redirect: "follow", signal: ctl.signal });
+    if (!r.ok) { const e = new Error("Arch membalas HTTP " + r.status + " untuk " + url.replace(ORIGIN, "")); e.status = r.status; throw e; }
     return await r.text();
   } finally { clearTimeout(to); }
+}
+async function getText(path, timeoutMs = 12000) {
+  const url = path.startsWith("http") ? path : ORIGIN + path;
+  const tries = [
+    { "user-agent": UA, accept: "text/html,application/xml;q=0.9,*/*;q=0.8", "accept-language": "id-ID,id;q=0.9,en;q=0.7" },
+    { "user-agent": DESK, accept: "*/*" },            // dicoba kalau WAF membalas 406/403
+    { "user-agent": UA, accept: "*/*", referer: ORIGIN + "/" },
+  ];
+  let err;
+  for (const h of tries) {
+    try { return await once(url, h, timeoutMs); }
+    catch (e) { err = e; if (e.status && e.status !== 406 && e.status !== 403) throw e; }
+  }
+  throw err;
 }
 
 // ---------- util teks ----------
@@ -71,7 +82,12 @@ async function sitemap() {
         novels.get(p[1]).chs.push({ s: p[3], lm: m[2] || "" });
       }
     }
-    for (const n of novels.values()) n.chs.reverse();
+    for (const n of novels.values()) {
+      // sitemap kadang memuat salinan lama bab yang sama dengan akhiran timestamp (-1797956338): buang kalau versi polosnya ada
+      const have = new Set(n.chs.map((c) => c.s));
+      n.chs = n.chs.filter((c) => { const b = c.s.replace(/-\d{9,}$/, ""); return b === c.s || !have.has(b); });
+      n.chs.reverse();
+    }
     return [...novels.values()]; // urutan = novel terbaru diperbarui lebih dulu (urutan sitemap)
   });
 }
