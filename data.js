@@ -143,6 +143,16 @@ async function loadDetail(slug){
 }
 /* Daftar bab: dibuat Worker dari sitemap (halaman novel memuatnya lewat API tertutup) */
 const CHS=new Map();
+// urutan: volume, lalu prolog, bab 1, 2, 3..., terakhir epilog/ekstra
+function sortCh(rows){
+  const vol=r=>parseFloat(r.v)||+((String(r.s).match(/(?:^|-)vol(?:ume)?-?(\d+)/i)||[])[1]||0);
+  const num=r=>{const t=(r.s+" "+(r.t||"")).toLowerCase();
+    if(/prolog|ilustrasi|illustration/.test(t))return -1;
+    if(/epilog|extra|ekstra|afterword|penutup|bonus|side.?stor/.test(t))return 1e9;
+    const n=parseFloat(r.n);if(!isNaN(n))return n;
+    const m=String(r.s).match(/(?:bab|chapter|ch)-?(\d+(?:[-.]\d+)?)/i);return m?parseFloat(m[1].replace("-",".")):1e8};
+  return rows.slice().sort((a,b)=>vol(a)-vol(b)||num(a)-num(b)||String(a.s).localeCompare(String(b.s),undefined,{numeric:true}));
+}
 async function loadChapters(slug){
   let rows=CHS.get(slug);
   if(!rows){try{const t=sessionStorage.getItem("lxch:"+slug);if(t)rows=JSON.parse(t)}catch(e){}}
@@ -151,6 +161,7 @@ async function loadChapters(slug){
     rows=(j.chapters||[]).map(c=>({s:c.s,n:c.n,v:c.v,t:c.t}));
     try{sessionStorage.setItem("lxch:"+slug,JSON.stringify(rows))}catch(e){}
   }
+  rows=sortCh(rows);
   CHS.set(slug,rows);
   const o=NOVELS.find(x=>x.id===slug);if(o&&rows.length){o.ch=rows.length;remember(o)}
 }

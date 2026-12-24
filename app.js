@@ -213,15 +213,15 @@
       return row(x.n, { href: "#/baca/" + x.n.id + "/" + encodeURIComponent(x.h.ch), sub: x.h.label || "Lanjutkan", side: "Lanjut" });
     }).join("") + "</div></section>";
 
-    h += rail("Top Novel Jepang", inLang("jp").sort(byViews), "#/daftar/top-jp", true);
+    h += rail("Top Novel Jepang", inLang("jp").sort(byViews).slice(0, 6), "#/daftar/top-jp", true);
 
     h += '<section class="section">' + head("Update Terbaru", "#/daftar/terbaru") + '<div class="list two">' +
       D.novels.slice().sort(byUpdated).slice(0, 6).map(function (n) { return row(n, { sub: [n.chapters ? n.chapters + " bab" : "", langName(n.lang)].filter(Boolean).join(" · "), side: fmtAgo(n.updated) }); }).join("") + "</div></section>";
 
     h += '<section class="section">' + head("Paling Sering Dibaca", "#/daftar/populer") + '<div class="list two">' +
-      D.novels.slice().sort(byViews).map(function (n, i) { return row(n, { rank: i + 1, side: fmtViews(n.views) }); }).join("") + "</div></section>";
+      D.novels.slice().sort(byViews).slice(0, 6).map(function (n, i) { return row(n, { rank: i + 1, side: fmtViews(n.views) }); }).join("") + "</div></section>";
 
-    ["cn", "kr", "en", "id"].forEach(function (l) { h += rail("Novel " + langName(l), inLang(l).sort(byViews), "#/daftar/lang-" + l); });
+    ["cn", "kr", "en", "id"].forEach(function (l) { h += rail("Novel " + langName(l), inLang(l).sort(byViews).slice(0, 6), "#/daftar/lang-" + l); });
 
     h += '<section class="section">' + head("Jelajahi Genre") + '<div class="chips" data-reveal>' + genres().map(function (g) {
       return '<a class="chip rip" href="#/cari?g=' + encodeURIComponent(g) + '">' + esc(g) + "</a>";
@@ -289,7 +289,7 @@
     fetchOnce("c:" + id, function () { return D.loadChapters(id); });
     var n = byId(id), list = D.chapterList(id), read = S.read[id] || [], h = S.history[id];
     var saved = S.library.indexOf(id) >= 0, start = h ? h.ch : list && list[0] ? list[0].s : "";
-    var shown = (list || []).slice().reverse(), total = shown.length;
+    var shown = (list || []).slice(), total = shown.length;
     if (!allCh) shown = shown.slice(0, 40);
     var ch = shown.map(function (c) {
       var done = read.indexOf(c.s) >= 0;
