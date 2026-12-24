@@ -14,7 +14,7 @@ const guessCover=id=>`${ARCH}/wp-content/uploads/covers/cover_${id}-768x960.webp
 function remember(o){
   if(o.demo)return;
   S.cache[o.id]=Object.fromEntries(CACHE_FIELDS.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
-  const ks=Object.keys(S.cache);if(ks.length>400)ks.slice(0,ks.length-400).forEach(k=>delete S.cache[k]);
+  const ks=Object.keys(S.cache);if(ks.length>3000)ks.slice(0,ks.length-3000).forEach(k=>delete S.cache[k]);
   saveSoon();
 }
 function upsert(n){
@@ -135,7 +135,9 @@ async function loadDetail(slug){
   let total=0;
   d.querySelectorAll("h3").forEach(h=>{if(/^\s*(volume|vol|arc|season|part|jilid|book)/i.test(h.textContent)){const around=(h.parentElement?h.parentElement.textContent:"").replace(h.textContent,"");const m=/(\d+)\s*Bab/i.exec(around);if(m)total+=+m[1]}});
   const ty=lab("type"),st=lab("status");
-  return upsert({id:slug,title:h1?h1.textContent.replace(/\s+/g," ").trim():"",author:lab("author"),genre,syn:syn.join("\n\n"),
+  let country="";if(h1){let box=h1;for(let i=0;i<3&&box.parentElement;i++)box=box.parentElement;country=textLines(box).find(l=>/^(JP|KR|CN|EN|ID)$/.test(l))||""}
+  if(!country){const c=(lab("country")||lab("negara")||"").toLowerCase();country=/^(jp|jepang|japan)/.test(c)?"JP":/^(kr|korea)/.test(c)?"KR":/^(cn|china|cina)/.test(c)?"CN":/^(en|inggris|english)/.test(c)?"EN":/^(id|indonesia|lokal)/.test(c)?"ID":""}
+  return upsert({id:slug,country,title:h1?h1.textContent.replace(/\s+/g," ").trim():"",author:lab("author"),genre,syn:syn.join("\n\n"),
     status:st?(/(tamat|complete)/i.test(st)?"Tamat":"Berjalan"):undefined,type:/light/i.test(ty)?"LN":/web/i.test(ty)?"WN":undefined,
     img:og&&/^http/.test(og.getAttribute("content")||"")?og.getAttribute("content"):"",ch:total||undefined});
 }
@@ -179,6 +181,33 @@ async function loadRead(slug,cs){
 
 AUTO=true;
 const ui=o=>({id:o.id,title:o.title||pretty(o.id),author:o.author||"",lang:(o.country||"").toLowerCase(),genres:o.genre||[],rating:o.rating||0,views:o.views||0,chapters:o.ch||0,status:o.status||"",updated:(o.days==null?99:o.days)*24,cover:o.img||guessCover(o.id),synopsis:o.syn||""});
+// semua halaman /browse untuk tiap negara, sampai tidak ada judul baru
+async function loadAllPages(publish){
+  const sigs=new Set();
+  for(const cc of ["JP","KR","CN","EN","ID"]){
+    const seen=new Set();
+    for(let page=1;page<=60;page++){
+      let cards;
+      try{cards=extractCards(dom(await pget("/browse?country="+cc+(page>1?"&page="+page:""))))}catch(e){break}
+      const fresh=cards.filter(c=>!seen.has(c.id));
+      if(!fresh.length)break;
+      // kalau isinya sama persis dengan negara lain, filter diabaikan server: jangan tebak negaranya
+      const sig=fresh.map(c=>c.id).sort().join(),ignored=page===1&&sigs.has(sig);
+      if(page===1)sigs.add(sig);
+      fresh.forEach(({sec,...n})=>{seen.add(n.id);if(!n.country&&!ignored)n.country=cc;upsert(n)});
+      if(ignored)break;
+    }
+    publish();
+  }
+}
+// novel di sitemap yang belum punya data negara: cek halamannya satu per satu
+async function fillMissing(slugs,publish){
+  const todo=slugs.map(x=>x.s).filter(s=>{const n=byId(s);return !n||!n.country});
+  let i=0,done=0;
+  const worker=async()=>{while(i<todo.length){const s=todo[i++];try{await loadDetail(s)}catch(e){}if(++done%40===0)publish()}};
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  publish();
+}
 const L=window.LEXIAA={
   app:{name:"Lexiaa Novel",version:"2.0",developer:"EX Lexiaa"},
   cover:"img/cover.jpg",developerPhoto:"img/developer.jpg",
@@ -204,8 +233,10 @@ const L=window.LEXIAA={
     const fail=e=>{L.error=e.message||String(e)};
     await loadHome().then(L.publish,fail);
     await loadCatalog().then(()=>{L.error="";L.publish()},e=>{if(!L.novels.length)fail(e);L.onChange()});
+    await loadAllPages(L.publish);
     L.slugs=await loadSlugs();
     if(L.featured)loadDetail(L.featured.id).then(L.publish,()=>{});
+    await fillMissing(L.slugs,L.publish);
   },
   get(id){return ui(byId(id)||{id})},
   guess(s){return ui({id:s,c:hue(s)})},

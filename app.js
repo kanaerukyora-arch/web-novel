@@ -160,12 +160,12 @@
   /* ---------- potongan tampilan ---------- */
   function tile(n, rank) {
     return '<a class="tile rip" data-reveal href="#/novel/' + n.id + '"><div class="cover"><img loading="lazy" src="' + esc(coverOf(n)) + '" alt="Sampul ' + esc(n.title) + '">' +
-      '<span class="tag">' + esc(langName(n.lang)) + "</span>" + (rank ? '<span class="rank">' + rank + "</span>" : "") + "</div>" +
+      '<span class="tag">' + esc(langName(n.lang)) + "</span>" + "</div>" +
       "<h3>" + esc(n.title) + '</h3><div class="meta">' + esc([n.rating ? "★ " + n.rating : "", n.chapters ? n.chapters + " bab" : n.genres[0]].filter(Boolean).join(" · ")) + "</div></a>";
   }
   function row(n, opt) {
     opt = opt || {};
-    return '<a class="row rip" data-reveal href="' + (opt.href || "#/novel/" + n.id) + '">' + (opt.rank ? '<span class="num">' + opt.rank + "</span>" : "") +
+    return '<a class="row rip" data-reveal href="' + (opt.href || "#/novel/" + n.id) + '">' + 
       '<span class="thumb"><img loading="lazy" src="' + esc(coverOf(n)) + '" alt=""></span><span class="txt"><h3>' + esc(n.title) + "</h3><p>" +
       esc(opt.sub || ([n.author, n.genres.join(", ")].filter(Boolean).join(" · "))) + '</p></span><span class="side">' + esc(opt.side || "") + "</span></a>";
   }
@@ -213,13 +213,13 @@
       return row(x.n, { href: "#/baca/" + x.n.id + "/" + encodeURIComponent(x.h.ch), sub: x.h.label || "Lanjutkan", side: "Lanjut" });
     }).join("") + "</div></section>";
 
-    h += rail("Top Novel Jepang", inLang("jp").sort(byViews).slice(0, 8), "#/daftar/top-jp", true);
+    h += rail("Top Novel Jepang", inLang("jp").sort(byViews), "#/daftar/top-jp", true);
 
     h += '<section class="section">' + head("Update Terbaru", "#/daftar/terbaru") + '<div class="list two">' +
       D.novels.slice().sort(byUpdated).slice(0, 6).map(function (n) { return row(n, { sub: [n.chapters ? n.chapters + " bab" : "", langName(n.lang)].filter(Boolean).join(" · "), side: fmtAgo(n.updated) }); }).join("") + "</div></section>";
 
     h += '<section class="section">' + head("Paling Sering Dibaca", "#/daftar/populer") + '<div class="list two">' +
-      D.novels.slice().sort(byViews).slice(0, 6).map(function (n, i) { return row(n, { rank: i + 1, side: fmtViews(n.views) }); }).join("") + "</div></section>";
+      D.novels.slice().sort(byViews).map(function (n, i) { return row(n, { rank: i + 1, side: fmtViews(n.views) }); }).join("") + "</div></section>";
 
     ["cn", "kr", "en", "id"].forEach(function (l) { h += rail("Novel " + langName(l), inLang(l).sort(byViews), "#/daftar/lang-" + l); });
 
@@ -440,7 +440,9 @@
       default: html = title("Halaman tidak ditemukan") + '<div class="card empty"><a class="link" href="#/beranda">Kembali ke beranda</a></div>';
     }
     var same = keep || r.path === lastPath; lastPath = r.path;
+    var xs = same ? $$(".rail", app).map(function (e) { return e.scrollLeft; }) : [];
     app.innerHTML = html;
+    $$(".rail", app).forEach(function (e, i) { e.scrollLeft = xs[i] || 0; });
     app.classList.remove("page-enter");
     if (!same) { allCh = false; void app.offsetWidth; if (!reading) app.classList.add("page-enter"); window.scrollTo(0, 0); } else window.scrollTo(0, y);
     applyReader();
