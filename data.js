@@ -155,17 +155,19 @@ function sortCh(rows){
 }
 async function loadChapters(slug){
   let rows=CHS.get(slug);
-  if(!rows){try{const t=sessionStorage.getItem("lxch:"+slug);if(t)rows=JSON.parse(t)}catch(e){}}
+  if(!rows){try{const t=sessionStorage.getItem("lxch3:"+slug);if(t)rows=JSON.parse(t)}catch(e){}}
   if(!rows){
-    const j=await pjson("chapters",{slug});
-    rows=(j.chapters||[]).map(c=>({s:c.s,n:c.n,v:c.v,t:c.t}));
-    try{sessionStorage.setItem("lxch:"+slug,JSON.stringify(rows))}catch(e){}
+    // "v=2" melewati cache CDN lama yang masih berisi daftar versi sitemap
+    const j=await pjson("chapters",{slug,v:"2"});
+    rows=(j.chapters||[]).map(c=>({s:c.s,n:c.n,v:c.v,t:c.t,label:c.label}));
+    // dari halaman Arch: urutan situs dipakai apa adanya; hanya cadangan sitemap yang perlu diurutkan sendiri
+    if(j.source!=="page")rows=sortCh(rows);
+    try{sessionStorage.setItem("lxch3:"+slug,JSON.stringify(rows))}catch(e){}
   }
-  rows=sortCh(rows);
   CHS.set(slug,rows);
   const o=NOVELS.find(x=>x.id===slug);if(o&&rows.length){o.ch=rows.length;remember(o)}
 }
-const chLabel=r=>r.n!=null?"Bab "+r.n+(r.t?": "+pretty(r.t):""):pretty(r.t||r.s);
+const chLabel=r=>r.label?r.label:r.n!=null?"Bab "+r.n+(r.t?": "+pretty(r.t):""):pretty(r.t||r.s);
 /* Isi bab */
 const RD=new Map();
 const JUNK=/(^iklan\b|baca tanpa iklan|diterjemahkan resmi|hanya baca di portal|archtranslation\.com|menit baca|^bagaimana perasaanmu|^hak cipta karya asli|suka\(\d+\))/i;
@@ -254,7 +256,7 @@ const L=window.LEXIAA={
   detail:id=>loadDetail(id),
   chapterList:id=>CHS.get(id),
   loadChapters:id=>loadChapters(id),
-  chapterLabel:r=>r.n!=null?"Bab "+r.n+(r.t?": "+pretty(r.t):""):pretty(r.t||r.s),
+  chapterLabel:r=>chLabel(r),
   async getChapter(id,cs){if(!RD.has(id+"/"+cs))await loadRead(id,cs);return RD.get(id+"/"+cs)}
 };
 })();
