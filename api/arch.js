@@ -25,7 +25,7 @@ export default async function handler(req) {
   try {
     if (op === "ping") return json({ ok: true });
     if (op === "chapters") return json(await chapterList(url.searchParams.get("slug") || ""), 200, "public, s-maxage=600, stale-while-revalidate=1200");
-    if (op === "debug") return json(await debug(url.searchParams.get("slug") || ""));
+    if (op === "debug") return json(await debug(url.searchParams.get("slug") || "", url.searchParams.get("bab") || ""));
     if (op === "novels") return json(await novels(), 200, "public, s-maxage=1800, stale-while-revalidate=3600");
     if (op === "page") {
       const u = url.searchParams.get("u");
@@ -193,28 +193,67 @@ function pageChapters(html, novel) {
     return { s: r.s, n: r.n, label, locked: r.locked };
   }));
 }
-async function novelHtml(slug) {
-  if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error("slug tidak valid");
-  const r = await fetch(`${ORIGIN}/novel/${slug}`, { headers: HEAD });
+/** Struktur asli Arch: {volumes:[{volumeName, volumeIndex, chapters:[{slug, title, sort, isFree}]}]}. Dipakai apa adanya, tanpa menebak. */
+function exactChapters(html) {
+  const { roots, refs } = flightRoots(flightText(html));
+  const deref = (x) => { let n = 0; while (typeof x === "string" && /^\$[0-9a-f]+$/.test(x) && refs[x.slice(1)] !== undefined && n++ < 10) x = refs[x.slice(1)]; return x; };
+  let best = [], bestCount = 0;
+  (function walk(v, depth) {
+    if (depth > 60 || !v || typeof v !== "object") return;
+    if (!Array.isArray(v) && v.volumes !== undefined) {
+      const vols = deref(v.volumes);
+      if (Array.isArray(vols)) {
+        const list = vols.map(deref).filter((x) => x && typeof x === "object").map((x) => ({ x, ch: (deref(x.chapters) || []).map(deref).filter((c) => c && c.slug) }));
+        const count = list.reduce((a, b) => a + b.ch.length, 0);
+        if (count > bestCount) { best = list; bestCount = count; }
+      }
+    }
+    for (const k in v) walk(v[k], depth + 1);
+  })(roots, 0);
+  const num = (x) => { const n = parseFloat(x); return isNaN(n) ? 0 : n; };
+  const vols = best.filter((v) => v.ch.length);
+  const volNo = (v) => { const m = /(\d+(?:\.\d+)?)/.exec(String(v.x.volumeName || "")); return m ? +m[1] : null; };
+  // volumeIndex tidak dipakai (bisa salah); kalau ada nama tanpa nomor, urutan halaman situs dipertahankan
+  if (vols.every((v) => volNo(v) !== null)) vols.sort((a, b) => volNo(a) - volNo(b));
+  const multi = vols.length > 1, seen = new Set();
+  return vols.flatMap((v) => [...v.ch].sort((a, b) => num(a.sort) - num(b.sort)).filter((c) => !seen.has(c.slug) && seen.add(c.slug)).map((c) => {
+    const title = String(c.title || c.subTitle || c.slug.replace(/-/g, " ")).replace(/&#8217;/g, "’").replace(/&#8211;/g, "–").replace(/&amp;/g, "&");
+    const m = /^(?:bab|chapter|ch\.?)\s*(\d+(?:\.\d+)?)/i.exec(title);
+    return { s: c.slug, n: m ? +m[1] : null, label: multi && v.x.volumeName ? v.x.volumeName + " · " + title : title, locked: c.isFree === false };
+  }));
+}
+async function novelHtml(slug, bab) {
+  if (!/^[a-z0-9-]+$/i.test(slug) || (bab && !/^[a-z0-9_-]+$/i.test(bab))) throw new Error("slug tidak valid");
+  const r = await fetch(`${ORIGIN}/novel/${slug}` + (bab ? `/chapter/${bab}` : ""), { headers: HEAD });
   if (!r.ok) throw new Error("Arch menjawab kode " + r.status);
   return r.text();
 }
 /** Utama: data halaman novel. Cadangan: sitemap (urutan hanya perkiraan). */
 async function chapterList(slug) {
   let page = [];
-  try { page = pageChapters(await novelHtml(slug), slug); } catch (e) {}
+  try {
+    const html = await novelHtml(slug);
+    const exact = exactChapters(html);
+    if (exact.length) return { slug, source: "page", chapters: exact };
+    page = pageChapters(html, slug);
+  } catch (e) {}
   let sm = [];
   try { sm = (await chapters(slug)).chapters; } catch (e) { if (!page.length) throw e; }
   if (page.length && page.length >= sm.length * 0.5) return { slug, source: "page", chapters: page };
   return { slug, source: "sitemap", chapters: sm };
 }
 /** Untuk dikirim ke pembuat web kalau daftar bab masih salah: /api/arch?op=debug&slug=... */
-async function debug(slug) {
-  const html = await novelHtml(slug), t = flightText(html), page = pageChapters(html, slug);
+async function debug(slug, bab) {
+  if (bab) { // periksa isi satu bab (mis. ilustrasi)
+    const h = await novelHtml(slug, bab), t = flightText(h);
+    const i = Math.max(t.search(/<img|\\u003cimg|wp-content\/uploads/i), 0);
+    return { htmlLength: h.length, flightLength: t.length, imgTagHtml: (h.match(/<img\b[^>]*>/gi) || []).slice(0, 8), sample: t.slice(Math.max(0, i - 500), i + 1500) };
+  }
+  const html = await novelHtml(slug), t = flightText(html), exact = exactChapters(html), page = exact.length ? exact : pageChapters(html, slug);
   let sm = []; try { sm = (await chapters(slug)).chapters; } catch (e) {}
   let i = sm.length ? t.indexOf(sm[0].s) : -1;
   if (i < 0) i = t.search(/\/chapter\/|"chapters"|"volumes"|Volume 1/i);
-  return { htmlLength: html.length, flightLength: t.length, fromPage: page.length, fromSitemap: sm.length, first: page.slice(0, 3), last: page.slice(-3), sample: i < 0 ? t.slice(0, 1500) : t.slice(Math.max(0, i - 600), i + 1200) };
+  return { htmlLength: html.length, flightLength: t.length, exact: exact.length, fromPage: page.length, fromSitemap: sm.length, tidakAdaDiHalaman: sm.filter((c) => !page.some((p) => p.s === c.s)).map((c) => c.s).slice(0, 20), first: page.slice(0, 3), last: page.slice(-3), sample: i < 0 ? t.slice(0, 1500) : t.slice(Math.max(0, i - 600), i + 1200) };
 }
 
 async function chapters(slug) {
