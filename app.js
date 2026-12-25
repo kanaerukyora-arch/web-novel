@@ -201,7 +201,7 @@
     var feat = D.featured || D.novels.slice().sort(byViews)[0];
     var cont = Object.keys(S.history).map(function (id) { return { n: byId(id), h: S.history[id] }; })
       .filter(function (x) { return x.n; }).sort(function (a, b) { return b.h.at - a.h.at; }).slice(0, 3);
-    var h = '<a class="hero rip" data-reveal href="#/novel/' + feat.id + '"><img src="' + esc(coverOf(feat)) + '" alt="">' +
+    var h = '<a class="hero rip" data-reveal href="#/novel/' + feat.id + '"><div class="hero-media"></div>' +
       '<div class="hero-body"><span><span class="badge">Pilihan minggu ini</span></span><h1>' + esc(feat.title) + "</h1><p>" + esc(feat.synopsis) + "</p>" +
       '<div class="hero-actions"><span class="btn primary">' + icon("book") + "Mulai baca</span><span class=\"btn\">★ " + feat.rating + " · " + fmtViews(feat.views) + " dibaca</span></div></div></a>";
 
@@ -415,6 +415,29 @@
     return html;
   }
 
+  /* ---------- video spotlight ---------- */
+  // Satu elemen video dipakai terus, supaya tidak mulai dari awal tiap beranda dirender ulang.
+  var heroVideo = document.createElement("video");
+  heroVideo.muted = heroVideo.loop = heroVideo.autoplay = heroVideo.playsInline = true;
+  heroVideo.setAttribute("muted", "");
+  heroVideo.setAttribute("playsinline", "");
+  heroVideo.setAttribute("aria-hidden", "true");
+  heroVideo.poster = "img/spotlight.jpg";
+  heroVideo.src = "video/spotlight.mp4";
+  function playHero() {
+    if (!heroVideo.isConnected || !heroVideo.paused) return;
+    var p = heroVideo.play();
+    if (p) p.catch(function () {});
+  }
+  function mountHero() {
+    var slot = $(".hero-media");
+    if (slot) { slot.appendChild(heroVideo); playHero(); } else heroVideo.pause();
+  }
+  // lanjutkan lagi kalau browser sempat menjeda (pindah tab, mode hemat daya, dll.)
+  document.addEventListener("visibilitychange", playHero);
+  document.addEventListener("touchstart", playHero, { passive: true });
+  document.addEventListener("click", playHero);
+
   /* ---------- router ---------- */
   var lastPath = "";
   function parse() {
@@ -442,6 +465,7 @@
     var same = keep || r.path === lastPath; lastPath = r.path;
     var xs = same ? $$(".rail", app).map(function (e) { return e.scrollLeft; }) : [];
     app.innerHTML = html;
+    mountHero();
     $$(".rail", app).forEach(function (e, i) { e.scrollLeft = xs[i] || 0; });
     app.classList.remove("page-enter");
     if (!same) { allCh = false; void app.offsetWidth; if (!reading) app.classList.add("page-enter"); window.scrollTo(0, 0); } else window.scrollTo(0, y);
@@ -519,7 +543,7 @@
     if (!reading && !(el && el.tagName === "INPUT")) render(true);
   };
   // sampul yang gagal dimuat diganti sampul bawaan
-  document.addEventListener("error", function (e) { var t = e.target; if (t.tagName === "IMG" && t.closest(".cover,.thumb,.hero") && t.getAttribute("src") !== D.cover) t.src = D.cover; }, true);
+  document.addEventListener("error", function (e) { var t = e.target; if (t.tagName === "IMG" && t.closest(".cover,.thumb") && t.getAttribute("src") !== D.cover) t.src = D.cover; }, true);
   applyTheme();
   render();
   D.load();
