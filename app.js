@@ -198,12 +198,9 @@
 
   function vBeranda() {
     if (!D.novels.length) return title("Beranda") + (D.error ? errorBox(D.error) : '<div class="card empty">Memuat novel dari Arch...</div>');
-    var feat = D.featured || D.novels.slice().sort(byViews)[0];
     var cont = Object.keys(S.history).map(function (id) { return { n: byId(id), h: S.history[id] }; })
       .filter(function (x) { return x.n; }).sort(function (a, b) { return b.h.at - a.h.at; }).slice(0, 3);
-    var h = '<a class="hero rip" data-reveal href="#/novel/' + feat.id + '"><div class="hero-media"></div>' +
-      '<div class="hero-body"><span><span class="badge">Pilihan minggu ini</span></span><h1>' + esc(feat.title) + "</h1><p>" + esc(feat.synopsis) + "</p>" +
-      '<div class="hero-actions"><span class="btn primary">' + icon("book") + "Mulai baca</span><span class=\"btn\">★ " + feat.rating + " · " + fmtViews(feat.views) + " dibaca</span></div></div></a>";
+    var h = '<div class="hero" data-reveal><div class="hero-media"></div></div>';
 
     h += '<section class="section"><div class="chips scroll" data-reveal>' + D.langs.map(function (l) {
       return '<a class="chip rip" href="#/daftar/lang-' + l.id + '">Novel ' + l.name + "</a>";
@@ -445,7 +442,31 @@
     if (i >= 0) { h.slice(i + 1).split("&").forEach(function (kv) { var p = kv.split("="); if (p[0]) q[p[0]] = decodeURIComponent((p[1] || "").replace(/\+/g, " ")); }); h = h.slice(0, i); }
     return { parts: h.split("/").map(decodeURIComponent), q: q, path: h };
   }
-  function render(keep) {
+  // Perbarui hanya bagian yang berubah, supaya halaman tidak kedip saat data menyusul masuk.
+  function patch(from, to) {
+    var next = Array.prototype.slice.call(to.childNodes);
+    next.forEach(function (n, i) {
+      var o = from.childNodes[i];
+      if (o && n.nodeName === "A" && o.nodeName === "A" && o.getAttribute("href") !== n.getAttribute("href")) {
+        // urutan berubah: pindahkan kartu lama (sampulnya tidak perlu dimuat ulang)
+        for (var j = i + 1; j < from.childNodes.length; j++) {
+          var c = from.childNodes[j];
+          if (c.nodeName === "A" && c.getAttribute("href") === n.getAttribute("href")) { o = from.insertBefore(c, o); break; }
+        }
+        if (o.getAttribute("href") !== n.getAttribute("href")) { from.insertBefore(n, o); return; }
+      }
+      if (!o) { from.appendChild(n); return; }
+      if (o.nodeName !== n.nodeName) { from.replaceChild(n, o); return; }
+      if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+      if (o.classList.contains("hero-media")) return;
+      if (o.classList.contains("in")) n.classList.add("in");
+      Array.prototype.slice.call(o.attributes).forEach(function (a) { if (!n.hasAttribute(a.name)) o.removeAttribute(a.name); });
+      Array.prototype.slice.call(n.attributes).forEach(function (a) { if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value); });
+      patch(o, n);
+    });
+    while (from.childNodes.length > next.length) from.removeChild(from.lastChild);
+  }
+  function render(keep, soft) {
     var r = parse(), p = r.parts, app = $("#app"), y = window.scrollY, html;
     reading = p[0] === "baca" && !!p[1] && !!p[2];
     document.body.classList.toggle("reading", reading);
@@ -464,7 +485,8 @@
     }
     var same = keep || r.path === lastPath; lastPath = r.path;
     var xs = same ? $$(".rail", app).map(function (e) { return e.scrollLeft; }) : [];
-    app.innerHTML = html;
+    if (soft && same) { var box = document.createElement("div"); box.innerHTML = html; patch(app, box); }
+    else app.innerHTML = html;
     mountHero();
     $$(".rail", app).forEach(function (e, i) { e.scrollLeft = xs[i] || 0; });
     app.classList.remove("page-enter");
@@ -540,7 +562,7 @@
 
   D.onChange = function () {
     var el = document.activeElement;
-    if (!reading && !(el && el.tagName === "INPUT")) render(true);
+    if (!reading && !(el && el.tagName === "INPUT")) render(true, true);
   };
   // sampul yang gagal dimuat diganti sampul bawaan
   document.addEventListener("error", function (e) { var t = e.target; if (t.tagName === "IMG" && t.closest(".cover,.thumb") && t.getAttribute("src") !== D.cover) t.src = D.cover; }, true);

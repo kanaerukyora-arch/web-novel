@@ -240,6 +240,10 @@ async function fillMissing(slugs,publish){
   await Promise.all([worker(),worker(),worker(),worker()]);
   publish();
 }
+// simpan daftar novel terakhir, supaya saat refresh halaman langsung terisi
+const SAVE="lxnovels1";
+try{JSON.parse(localStorage.getItem(SAVE)||"[]").forEach(n=>NOVELS.some(x=>x.id===n.id)||NOVELS.push(n))}catch(e){}
+const persist=()=>{try{localStorage.setItem(SAVE,JSON.stringify(NOVELS.filter(n=>n.title).map(({syn,...n})=>({...n,syn:""}))))}catch(e){}};
 const L=window.LEXIAA={
   app:{name:"Lexiaa Novel",version:"2.0",developer:"EX Lexiaa"},
   cover:"img/cover.jpg",developerPhoto:"img/developer.jpg",
@@ -257,9 +261,9 @@ const L=window.LEXIAA={
   ],
 
   langs:[{id:"jp",name:"Jepang"},{id:"cn",name:"China"},{id:"kr",name:"Korea"},{id:"en",name:"Inggris"},{id:"id",name:"Lokal"}],
-  novels:[],featured:null,slugs:[],error:"",pretty,
+  novels:NOVELS.filter(n=>n.title).map(ui),featured:null,slugs:[],error:"",pretty,
   onChange:function(){},
-  publish(){L.novels=NOVELS.filter(n=>n.title).map(ui);L.featured=HOME&&HOME.hero[0]?ui(HOME.hero[0]):null;L.onChange()},
+  publish(){L.novels=NOVELS.filter(n=>n.title).map(ui);L.featured=HOME&&HOME.hero[0]?ui(HOME.hero[0]):null;persist();L.onChange()},
   async load(){
     L.error="";
     const fail=e=>{L.error=e.message||String(e)};
