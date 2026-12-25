@@ -155,14 +155,14 @@ function sortCh(rows){
 }
 async function loadChapters(slug){
   let rows=CHS.get(slug);
-  if(!rows){try{const t=sessionStorage.getItem("lxch3:"+slug);if(t)rows=JSON.parse(t)}catch(e){}}
+  if(!rows){try{const t=sessionStorage.getItem("lxch4:"+slug);if(t)rows=JSON.parse(t)}catch(e){}}
   if(!rows){
     // "v=2" melewati cache CDN lama yang masih berisi daftar versi sitemap
-    const j=await pjson("chapters",{slug,v:"2"});
+    const j=await pjson("chapters",{slug,v:"4"});
     rows=(j.chapters||[]).map(c=>({s:c.s,n:c.n,v:c.v,t:c.t,label:c.label}));
     // dari halaman Arch: urutan situs dipakai apa adanya; hanya cadangan sitemap yang perlu diurutkan sendiri
     if(j.source!=="page")rows=sortCh(rows);
-    try{sessionStorage.setItem("lxch3:"+slug,JSON.stringify(rows))}catch(e){}
+    try{sessionStorage.setItem("lxch4:"+slug,JSON.stringify(rows))}catch(e){}
   }
   CHS.set(slug,rows);
   const o=NOVELS.find(x=>x.id===slug);if(o&&rows.length){o.ch=rows.length;remember(o)}
@@ -171,9 +171,19 @@ const chLabel=r=>r.label?r.label:r.n!=null?"Bab "+r.n+(r.t?": "+pretty(r.t):""):
 /* Isi bab */
 const RD=new Map();
 const JUNK=/(^iklan\b|baca tanpa iklan|diterjemahkan resmi|hanya baca di portal|archtranslation\.com|menit baca|^bagaimana perasaanmu|^hak cipta karya asli|suka\(\d+\))/i;
+/** Gambar isi bab: dari tag <img> di data halaman; khusus ilustrasi juga dari daftar alamat unggahan. */
+function contentImages(html,isIll){
+  let f="";for(const m of html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\[\s\S])*")\]\)/g)){try{f+=JSON.parse(m[1])}catch(e){}}
+  const t=f.replace(/\\u003c/gi,"<").replace(/\\u003e/gi,">").replace(/\\u0026/gi,"&").replace(/\\"/g,'"').replace(/\\\//g,"/");
+  const bad=/avatar|logo|icon|sticker|emoji|\/covers?\/|cover[_-]|badge|banner|profile|\.svg/i,out=[];
+  const add=u=>{u=u.replace(/&amp;/g,"&");if(!u||/^data:/.test(u)||bad.test(u))return;try{const a=new URL(u,ARCH).href;if(!out.includes(a))out.push(a)}catch(e){}};
+  for(const m of t.matchAll(/<img\b[^>]*?\s(?:data-src|src)\s*=\s*["']([^"']+)["']/gi))add(m[1]);
+  if(!out.length&&isIll)for(const m of t.matchAll(/https?:\/\/[^"'\s\\()<>]+\/wp-content\/uploads\/[^"'\s\\()<>]+\.(?:jpe?g|png|webp|gif)/gi))add(m[0]);
+  return out;
+}
 async function loadRead(slug,cs){
   const key=slug+"/"+cs;
-  const d=dom(await pget("/novel/"+slug+"/chapter/"+cs,3600000));
+  const raw=await pget("/novel/"+slug+"/chapter/"+cs,3600000),d=dom(raw);
   const h1=d.querySelector("h1"),title=h1?h1.textContent.replace(/\s+/g," ").trim():"";
   const link=re=>{const a=[...d.querySelectorAll('a[href*="/chapter/"]')].find(a=>re.test(a.textContent));if(!a)return"";try{const p=new URL(a.getAttribute("href"),ARCH).pathname.split("/").filter(Boolean);return p[p.length-1]||""}catch(e){return""}};
   const prev=link(/sebelumnya/i),next=link(/(selanjutnya|berikutnya)/i);
@@ -187,8 +197,17 @@ async function loadRead(slug,cs){
   if(root&&best>=3)[...root.children].forEach(from);
   const sub=title.includes(":")?title.split(":").slice(1).join(":").trim():"";
   if(sub&&typeof ps[0]==="string"&&ps[0].toLowerCase()===sub.toLowerCase())ps.shift();
-  if(ps.filter(p=>typeof p==="string").length<2)throw new Error(/premium/i.test(d.body?d.body.textContent:"")?"Bab ini khusus Premium di Arch.":"Isi bab tidak terbaca dari halaman ini.");
-  RD.set(key,{title,ps:ps.slice(0,3000),prev,next});if(RD.size>12)RD.delete(RD.keys().next().value);
+  // bab ilustrasi: isinya gambar saja, sering hanya ada di data halaman (bukan di HTML yang tampil)
+  let out=ps;
+  const textN=ps.filter(p=>typeof p==="string").length,isIll=/illus|ilustrasi/i.test(cs+" "+title);
+  if(isIll||textN<2){
+    const imgs=contentImages(raw,isIll);
+    if(textN<2&&(imgs.length||ps.some(p=>p.img)))out=ps.filter(p=>p.img);
+    const have=new Set(out.filter(p=>p.img).map(p=>p.img));
+    imgs.forEach(u=>{if(!have.has(u)){have.add(u);out.push({img:u})}});
+  }
+  if(!out.some(p=>p.img)&&textN<2)throw new Error(/premium/i.test(d.body?d.body.textContent:"")?"Bab ini khusus Premium di Arch.":"Isi bab tidak terbaca dari halaman ini.");
+  RD.set(key,{title,ps:out.slice(0,3000),prev,next});if(RD.size>12)RD.delete(RD.keys().next().value);
 }
 
 

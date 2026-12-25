@@ -391,7 +391,7 @@
     if (!id || !cs) return vNovel(id);
     var n = byId(id), base = "#/baca/" + id + "/";
     fetchOnce("c:" + id, function () { return D.loadChapters(id); });
-    var html = '<div class="reader"><div class="r-bar"><a class="icon-btn rip" href="#/novel/' + id + '" aria-label="Kembali ke novel">' + icon("back") + '</a><div class="t"><b>' + esc(n.title) + '</b><span id="rSub"></span></div>' +
+    var html = '<div class="reader"><div class="r-bar"><button class="icon-btn rip" data-act="to-novel" data-id="' + id + '" aria-label="Kembali ke novel">' + icon("back") + '</button><div class="t"><b>' + esc(n.title) + '</b><span id="rSub"></span></div>' +
       '<button class="icon-btn rip" data-act="sheet" aria-label="Pengaturan baca">' + icon("type") + '</button><div class="r-progress" id="rProgress"></div></div>' +
       '<article class="r-body" id="rBody"><p style="opacity:.6">Memuat bab...</p></article><div class="r-nav" id="rNav"></div></div>' +
       '<div class="sheet-bg" data-act="sheet"></div><div class="sheet" id="sheet">' + sheetHtml() + "</div>";
@@ -399,7 +399,7 @@
     D.getChapter(id, cs).then(function (c) {
       if (location.hash !== path) return;
       var rows = D.chapterList(id) || [], i = rows.map(function (r) { return r.s; }).indexOf(cs);
-      var prev = c.prev || (i > 0 ? rows[i - 1].s : ""), next = c.next || (i >= 0 && i < rows.length - 1 ? rows[i + 1].s : "");
+      var prev = i >= 0 ? (i > 0 ? rows[i - 1].s : "") : c.prev, next = i >= 0 ? (i < rows.length - 1 ? rows[i + 1].s : "") : c.next;
       var label = i >= 0 ? D.chapterLabel(rows[i]) : c.title;
       S.history[id] = { ch: cs, label: label, at: Date.now() };
       if ((S.read[id] = S.read[id] || []).indexOf(cs) < 0) S.read[id].push(cs);
@@ -408,7 +408,7 @@
       $("#rBody").innerHTML = "<h1 data-reveal>" + esc(c.title || label) + "</h1>" + c.ps.map(function (p) {
         return typeof p === "string" ? "<p data-reveal>" + esc(p) + "</p>" : '<img data-reveal src="' + esc(p.img) + '" alt="" loading="lazy" style="width:100%;margin-bottom:1em">';
       }).join("");
-      var btn = function (s, t, cl) { return '<a class="btn rip' + cl + '" ' + (s ? 'href="' + base + encodeURIComponent(s) + '"' : "disabled") + ">" + t + "</a>"; };
+      var btn = function (s, t, cl) { return '<a class="btn rip' + cl + '" data-rep ' + (s ? 'href="' + base + encodeURIComponent(s) + '"' : "disabled") + ">" + t + "</a>"; };
       $("#rNav").innerHTML = btn(prev, "Bab sebelumnya", "") + btn(next, "Bab berikutnya", " primary");
       setupReveal($(".reader"));
     }).catch(function (e) { if (location.hash === path) $("#rBody").innerHTML = errorBox(e.message || "Bab gagal dimuat."); });
@@ -453,7 +453,16 @@
     if (rd) rd.addEventListener("scroll", function () { var m = rd.scrollHeight - rd.clientHeight; $("#rProgress").style.width = (m > 0 ? rd.scrollTop / m * 100 : 0) + "%"; }, { passive: true });
     document.title = (reading ? byId(p[1]).title + " — " : "") + D.app.name;
   }
-  window.addEventListener("hashchange", function () { render(); });
+  // tiap entri riwayat mencatat datang dari mana, supaya tombol "kembali" tidak menambah entri baru
+  var lastHash = location.hash, carry = null;
+  window.addEventListener("hashchange", function () {
+    if (!history.state) history.replaceState(carry || { from: lastHash }, "");
+    carry = null; lastHash = location.hash; render();
+  });
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest("a[data-rep][href]"); if (!link) return;
+    e.preventDefault(); carry = history.state || { from: "" }; location.replace(link.getAttribute("href"));
+  });
   $("#app").addEventListener("animationend", function (e) { if (e.target === this) this.classList.remove("page-enter"); });
 
   /* ---------- aksi ---------- */
@@ -465,7 +474,11 @@
   document.addEventListener("click", function (e) {
     var el = e.target.closest("[data-act]"); if (!el) return;
     var a = el.dataset.act;
-    if (a === "back") { if (history.length > 1) history.back(); else location.hash = "#/beranda"; }
+    if (a === "to-novel") {
+      var target = "#/novel/" + el.dataset.id;
+      if (history.state && history.state.from === target) history.back(); else { carry = history.state; location.replace(target); }
+    }
+    else if (a === "back") { if (history.length > 1) history.back(); else location.hash = "#/beranda"; }
     else if (a === "cycle-theme") { var i = THEMES.map(function (t) { return t[0]; }).indexOf(S.theme); var t = THEMES[(i + 1) % THEMES.length]; S.theme = t[0]; save(); applyTheme(); toast("Tema: " + t[1]); if (parse().parts[0] === "atur" || parse().parts[0] === "profil") render(true); }
     else if (a === "theme") { S.theme = el.dataset.id; save(); applyTheme(); render(true); }
     else if (a === "toggle") {
